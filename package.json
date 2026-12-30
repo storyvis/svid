@@ -1,6 +1,6 @@
 {
   "name": "svid",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Stateless Verifiable ID — typed 64-bit and 128-bit IDs (WASM)",
   "license": "Apache-2.0",
   "author": "Lava Bokam <lavajnv@gmail.com>",
