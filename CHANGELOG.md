@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+Changed (breaking):
+- `autosurgeon` feature bumped from `0.11` to `0.14` (dev-dependency `automerge`
+  from `0.8` to `0.12`).
+
 ## 0.6.0
 
 SVID64 wire format is unchanged from 0.5.4 (7-bit tag, same profiles, same

@@ -3,7 +3,7 @@ members = [".", "svid-macros"]
 
 [package]
 name = "svid"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "Stateless Verifiable ID — native + WASM typed 64-bit and 128-bit IDs"
 license = "Apache-2.0"
@@ -22,12 +22,12 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 rand = "0.9"
 bs58 = "0.5"
-svid-macros = { path = "svid-macros", version = "0.6.0" }
+svid-macros = { path = "svid-macros", version = "0.7.0" }
 serde = { version = "1", features = ["derive"], optional = true }
 strum = { version = "0.27", features = ["derive"], optional = true }
 diesel = { version = "2", features = ["postgres"], optional = true }
 ts-rs = { version = "10", optional = true }
-autosurgeon = { version = "0.11", optional = true }
+autosurgeon = { version = "0.14", optional = true }
 http = { version = "1", optional = true }
 postgres-types = { version = "0.2", optional = true }
 bytes = { version = "1", optional = true }
@@ -36,9 +36,12 @@ bytes = { version = "1", optional = true }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 getrandom = { version = "0.3", features = ["wasm_js"] }
+# automerge 0.12 (pulled by autosurgeon 0.14) uses getrandom 0.4, which dropped
+# `--cfg=getrandom_backend="wasm_js"` and requires the `wasm_js` feature on wasm32.
+getrandom_04 = { package = "getrandom", version = "0.4", features = ["wasm_js"], optional = true }
 
 [dev-dependencies]
-automerge = "0.8"
+automerge = "0.12"
 serde_json = "1"
 
 [features]
@@ -54,7 +57,7 @@ serde = ["dep:serde"]
 strum = ["dep:strum"]
 diesel = ["dep:diesel"]
 ts = ["dep:ts-rs"]
-autosurgeon = ["dep:autosurgeon"]
+autosurgeon = ["dep:autosurgeon", "dep:getrandom_04"]
 # Make SvidGenerator::generate (and mint/registries/wasm generateSvid) monotonic.
 monotonic = []
 # From/TryFrom conversions with http::HeaderValue.
