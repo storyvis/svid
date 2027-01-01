@@ -180,13 +180,25 @@ fn quote_id_block(enum_name: &Ident, v: &Ident, marker: &Ident, wide: bool) -> T
             value.parse().map_err(|e: String| ::autosurgeon::HydrateError::unexpected("typed SVID128", e))
         } }
     } else {
-        quote! { fn hydrate_int(i: i64) -> Result<Self, ::autosurgeon::HydrateError> { Ok(Self(i)) } }
+        quote! { fn hydrate_int(i: i64) -> Result<Self, ::autosurgeon::HydrateError> {
+            Self::from_raw_checked(i).map_err(|e| ::autosurgeon::HydrateError::unexpected("typed SVID64", e))
+        } }
     };
     let narrow_methods = if wide {
         quote!()
     } else {
         quote! {
             pub fn to_i64(&self) -> i64 { self.0 }
+            /// `id` if its sign bit is clear and its tag is this type's tag.
+            pub fn from_raw_checked(id: i64) -> ::std::result::Result<Self, String> {
+                use ::svid::SvidExt;
+                if id < 0 { return Err("invalid SVID: sign bit (bit 63) must be 0".to_string()); }
+                let expected = #enum_name::#v as u8;
+                if id.tag() != expected {
+                    return Err(format!("Invalid SVID tag: expected {} ({}), got {}", expected, concat!(stringify!(#enum_name), "::", stringify!(#v)), id.tag()));
+                }
+                Ok(Self(id))
+            }
             pub fn to_hex16(&self) -> String { ::svid::id_to_hex16(self.0) }
             pub fn encode_hex16_into<'a>(&self, buf: &'a mut [u8; 16]) -> &'a str {
                 ::svid::encode_hex16_into(self.0, buf)
@@ -206,6 +218,20 @@ fn quote_id_block(enum_name: &Ident, v: &Ident, marker: &Ident, wide: bool) -> T
         "Fixed 11-char base58 (same as `to_str`) into a stack buffer."
     };
     let qualified_label = format!("{}::{}", enum_name, v);
+    // Reads from the database go through the same sign and tag checks as text.
+    let diesel_check = if wide {
+        quote! {
+            if v.tag() != #enum_name::#v as u16 {
+                return Err(format!(
+                    "Invalid SVID tag: expected {} ({}), got {}",
+                    #enum_name::#v as u16, #qualified_label, v.tag()
+                ).into());
+            }
+            Ok(Self(v))
+        }
+    } else {
+        quote! { Self::from_raw_checked(v).map_err(|e| e.into()) }
+    };
     quote! {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         #[cfg_attr(feature = "diesel", derive(::diesel::AsExpression, ::diesel::FromSqlRow))]
@@ -294,12 +320,19 @@ fn quote_id_block(enum_name: &Ident, v: &Ident, marker: &Ident, wide: bool) -> T
             fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
             where D: ::serde::Deserializer<'de>
             {
-                let s = <String as ::serde::Deserialize>::deserialize(deserializer)?;
-                if s.len() == #helpers::HUMAN_READABLE_LEN {
-                    Self::from_str_id(&s).map_err(::serde::de::Error::custom)
-                } else {
-                    Self::#decode_name(&s).map_err(::serde::de::Error::custom)
+                // A visitor borrows the input text where the format allows, so no
+                // String is allocated per id.
+                struct V;
+                impl<'de> ::serde::de::Visitor<'de> for V {
+                    type Value = #v;
+                    fn expecting(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                        f.write_str("an SVID string")
+                    }
+                    fn visit_str<E: ::serde::de::Error>(self, s: &str) -> ::std::result::Result<#v, E> {
+                        <#v as ::std::str::FromStr>::from_str(s).map_err(E::custom)
+                    }
                 }
+                deserializer.deserialize_str(V)
             }
         }
 
@@ -324,7 +357,7 @@ fn quote_id_block(enum_name: &Ident, v: &Ident, marker: &Ident, wide: bool) -> T
                     #sql,
                     ::diesel::pg::Pg,
                 >>::from_sql(bytes)?;
-                Ok(Self(v))
+                #diesel_check
             }
         }
 
@@ -625,9 +658,17 @@ fn expand_svid_domain(input: DeriveInput) -> Result<TokenStream2, Error> {
             fn deserialize<D>(deserializer: D) -> ::std::result::Result<Self, D::Error>
             where D: ::serde::Deserializer<'de>
             {
-                use ::std::str::FromStr;
-                let s = <String as ::serde::Deserialize>::deserialize(deserializer)?;
-                Self::from_str(&s).map_err(::serde::de::Error::custom)
+                struct V;
+                impl<'de> ::serde::de::Visitor<'de> for V {
+                    type Value = #enum_name;
+                    fn expecting(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
+                        f.write_str("an SVID string")
+                    }
+                    fn visit_str<E: ::serde::de::Error>(self, s: &str) -> ::std::result::Result<#enum_name, E> {
+                        <#enum_name as ::std::str::FromStr>::from_str(s).map_err(E::custom)
+                    }
+                }
+                deserializer.deserialize_str(V)
             }
         }
 

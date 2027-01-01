@@ -81,3 +81,7 @@ wasm-opt = [
     "--enable-reference-types",
     "--enable-multivalue",
 ]
+
+[[example]]
+name = "serde_bench"
+required-features = ["serde"]

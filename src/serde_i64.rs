@@ -18,7 +18,7 @@
 //! pub parent_id: Option<i64>,
 //! ```
 
-use serde::{Deserialize, Deserializer, Serializer};
+use serde::{Deserializer, Serializer};
 
 /// Serialize an `i64` svid as its base58 human-readable string.
 pub fn serialize<S>(id: &i64, serializer: S) -> Result<S::Ok, S::Error>
@@ -33,8 +33,20 @@ pub fn deserialize<'de, D>(deserializer: D) -> Result<i64, D::Error>
 where
     D: Deserializer<'de>,
 {
-    let s = String::deserialize(deserializer)?;
-    crate::decode_i64_base58(&s).map_err(serde::de::Error::custom)
+    deserializer.deserialize_str(Base58)
+}
+
+/// Borrows the input text where the format allows, so no `String` is allocated.
+struct Base58;
+
+impl serde::de::Visitor<'_> for Base58 {
+    type Value = i64;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a base58 SVID string")
+    }
+    fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<i64, E> {
+        crate::decode_i64_base58(s).map_err(E::custom)
+    }
 }
 
 /// `#[serde(with = "svid::serde_i64::option")]` for `Option<i64>` svid fields.
@@ -55,13 +67,9 @@ pub mod option {
     where
         D: Deserializer<'de>,
     {
-        let opt = Option::<String>::deserialize(deserializer)?;
-        match opt {
-            Some(s) => crate::decode_i64_base58(&s)
-                .map(Some)
-                .map_err(serde::de::Error::custom),
-            None => Ok(None),
-        }
+        #[derive(Deserialize)]
+        struct Id(#[serde(with = "super")] i64);
+        Ok(Option::<Id>::deserialize(deserializer)?.map(|Id(v)| v))
     }
 }
 

@@ -147,19 +147,54 @@ pub(crate) fn decode_hex_exact(s: &str, n: usize) -> Result<u128, String> {
     Ok(v)
 }
 
+static HEX_DECODE_ANY_CASE: [u8; 256] = {
+    let mut t = HEX_DECODE;
+    let mut i = 0;
+    while i < 6 {
+        t[b'A' as usize + i] = 10 + i as u8;
+        i += 1;
+    }
+    t
+};
+
+/// Case-insensitive hex decode of up to 16 digits. Branch-free per digit: the
+/// invalid marker's high nibble is collected and checked once at the end.
+#[inline(always)]
+fn decode_hex_any_case_u64(s: &[u8]) -> Option<u64> {
+    debug_assert!(s.len() <= 16);
+    let (mut v, mut bad) = (0u64, 0u8);
+    for &c in s {
+        let d = HEX_DECODE_ANY_CASE[c as usize];
+        bad |= d;
+        v = (v << 4) | (d & 0xF) as u64;
+    }
+    (bad & 0xF0 == 0).then_some(v)
+}
+
 /// Case-insensitive hex decode of exactly 32 digits from `s` (UUID text,
 /// RFC 9562 §4).
 #[inline]
 pub(crate) fn decode_hex32_any_case(s: &[u8; 32]) -> Option<u128> {
-    let mut v: u128 = 0;
-    for &c in s {
-        let d = HEX_DECODE[c.to_ascii_lowercase() as usize];
-        if d == INVALID {
-            return None;
-        }
-        v = (v << 4) | d as u128;
+    let hi = decode_hex_any_case_u64(&s[..16])?;
+    let lo = decode_hex_any_case_u64(&s[16..])?;
+    Some(((hi as u128) << 64) | lo as u128)
+}
+
+/// Case-insensitive decode of hyphenated UUID text (`8-4-4-4-12`, RFC 9562 §4).
+/// `None` on a wrong separator or a non-hex digit.
+#[inline]
+pub(crate) fn decode_uuid_text(s: &[u8; 36]) -> Option<u128> {
+    if s[8] != b'-' || s[13] != b'-' || s[18] != b'-' || s[23] != b'-' {
+        return None;
     }
-    Some(v)
+    let a = decode_hex_any_case_u64(&s[0..8])?;
+    let b = decode_hex_any_case_u64(&s[9..13])?;
+    let c = decode_hex_any_case_u64(&s[14..18])?;
+    let d = decode_hex_any_case_u64(&s[19..23])?;
+    let e = decode_hex_any_case_u64(&s[24..36])?;
+    let hi = (a << 32) | (b << 16) | c;
+    let lo = (d << 48) | e;
+    Some(((hi as u128) << 64) | lo as u128)
 }
 
 /// Encode `id` as 16 lowercase hex chars (big-endian) into `buf`, e.g. for a

@@ -95,4 +95,18 @@ fn main() {
     bench("parse (human_readable_to_id)", |i| {
         black_box(human_readable_to_id(black_box(&strs[(i & 1023) as usize])).unwrap());
     });
+    bench("Svid128::encode_into (UUID text)", |_| {
+        let mut buf = [0u8; 36];
+        black_box(black_box(t).encode_into(&mut buf));
+    });
+    let uuids: Vec<String> = (0..1024)
+        .map(|_| svid::Svid128::generate(1).to_string())
+        .collect();
+    bench("Svid128 parse (UUID text)", |i| {
+        black_box(
+            black_box(&uuids[(i & 1023) as usize])
+                .parse::<svid::Svid128>()
+                .unwrap(),
+        );
+    });
 }
