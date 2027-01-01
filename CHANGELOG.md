@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Changed (breaking):
+- Per-ID SVID64 newtypes now reject a negative id or another type's tag when
+  read from Automerge (`Hydrate`) or Diesel (`FromSql`), matching text, serde
+  and the `SvidDomain` enums. Added `from_raw_checked`. SVID128 newtypes' Diesel
+  reads check the tag too. Rows or documents holding a wrong-tag id now error.
+
+Performance:
+- serde `Deserialize` for typed IDs, domain enums and `serde_i64` no longer
+  allocates a `String` per id.
+- `Svid128` UUID text encodes ~5x and parses ~3.5x faster.
+
 ## 0.7.0
 
 Changed (breaking):
