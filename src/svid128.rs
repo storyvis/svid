@@ -119,15 +119,15 @@ impl Svid128 {
     pub fn encode_into(self, buf: &mut [u8; 36]) -> &str {
         let mut hex = [0; 32];
         self.encode_hex_into(&mut hex);
-        let mut j = 0;
-        for (i, out) in buf.iter_mut().enumerate() {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                *out = b'-';
-            } else {
-                *out = hex[j];
-                j += 1;
-            }
-        }
+        buf[0..8].copy_from_slice(&hex[0..8]);
+        buf[8] = b'-';
+        buf[9..13].copy_from_slice(&hex[8..12]);
+        buf[13] = b'-';
+        buf[14..18].copy_from_slice(&hex[12..16]);
+        buf[18] = b'-';
+        buf[19..23].copy_from_slice(&hex[16..20]);
+        buf[23] = b'-';
+        buf[24..36].copy_from_slice(&hex[20..32]);
         // SAFETY: every byte comes from the ASCII hex table or a hyphen.
         unsafe { crate::encoding::ascii(buf) }
     }
@@ -160,22 +160,20 @@ impl std::str::FromStr for Svid128 {
         if s.len() == 32 {
             return Self::from_hex(s);
         }
-        if s.len() != 36 {
-            return Err("SVID128 requires 32 hex digits or canonical UUID text".into());
-        }
-        let mut hex = [0; 32];
-        let mut j = 0;
-        for (i, byte) in s.bytes().enumerate() {
-            if matches!(i, 8 | 13 | 18 | 23) {
-                if byte != b'-' {
-                    return Err("invalid SVID128 UUID separator".into());
-                }
+        let text: &[u8; 36] = s
+            .as_bytes()
+            .try_into()
+            .map_err(|_| "SVID128 requires 32 hex digits or canonical UUID text".to_string())?;
+        let v = crate::encoding::decode_uuid_text(text).ok_or_else(|| {
+            let sep = [8, 13, 18, 23].iter().any(|&i| text[i] != b'-');
+            if sep {
+                "invalid SVID128 UUID separator".to_string()
             } else {
-                hex[j] = byte;
-                j += 1;
+                "invalid SVID128: non-hex character".to_string()
             }
-        }
-        Self::from_hex32(&hex)
+        })?;
+        Self::from_u128(v)
+            .ok_or_else(|| "invalid SVID128: not a UUIDv8 (version/variant bits)".into())
     }
 }
 #[cfg(feature = "serde")]

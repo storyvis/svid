@@ -117,3 +117,64 @@ fn http_roundtrip() {
     let header = http::HeaderValue::from(user);
     assert_eq!(UserId::try_from(&header).unwrap(), user);
 }
+
+#[test]
+fn uuid_text_parser_matches_reference_decoder() {
+    // Reference: strip the hyphens and decode the 32 digits one at a time.
+    fn reference(s: &str) -> Option<u128> {
+        let b = s.as_bytes();
+        if b.len() != 36 || [8, 13, 18, 23].iter().any(|&i| b[i] != b'-') {
+            return None;
+        }
+        let hex: String = s.chars().filter(|&c| c != '-').collect();
+        u128::from_str_radix(&hex, 16).ok().filter(|_| hex.bytes().all(|c| c.is_ascii_hexdigit()))
+    }
+    for i in 0..10_000u32 {
+        let id = Svid128::generate((i % 4096) as u16);
+        let lower = id.to_string();
+        let upper = lower.to_ascii_uppercase();
+        let mixed: String = lower
+            .chars()
+            .enumerate()
+            .map(|(j, c)| if j % 2 == 0 { c.to_ascii_uppercase() } else { c })
+            .collect();
+        for text in [&lower, &upper, &mixed] {
+            assert_eq!(text.parse::<Svid128>().unwrap(), id, "{text}");
+            assert_eq!(reference(text), Some(id.as_u128()));
+            let compact: String = text.chars().filter(|&c| c != '-').collect();
+            assert_eq!(compact.parse::<Svid128>().unwrap(), id, "{compact}");
+        }
+        assert_eq!(&lower[8..9], "-");
+        assert_eq!(lower.len(), 36);
+        assert!(lower.bytes().all(|c| c == b'-' || c.is_ascii_digit() || (b'a'..=b'f').contains(&c)));
+    }
+}
+
+#[test]
+fn uuid_text_parser_rejects_every_bad_byte() {
+    let good = Svid128::generate(7).to_string();
+    for pos in 0..36 {
+        for bad in [b'g', b'G', b'-', b' ', b'z', 0u8, 0xC3] {
+            let mut b = good.as_bytes().to_vec();
+            if b[pos] == bad {
+                continue;
+            }
+            b[pos] = bad;
+            let Ok(text) = String::from_utf8(b.clone()) else {
+                continue;
+            };
+            let sep = matches!(pos, 8 | 13 | 18 | 23);
+            let err = text.parse::<Svid128>().unwrap_err();
+            if sep {
+                assert!(err.contains("separator"), "{pos} {bad}: {err}");
+            } else {
+                assert!(err.contains("non-hex") || err.contains("separator"), "{pos} {bad}: {err}");
+            }
+        }
+    }
+    // Non-ASCII that keeps the byte length at 36 is rejected, not sliced.
+    let mut t = good.clone();
+    t.replace_range(0..2, "é");
+    assert_eq!(t.len(), 36);
+    assert!(t.parse::<Svid128>().is_err());
+}

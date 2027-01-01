@@ -365,3 +365,49 @@ mod autosurgeon_smoke {
         );
     }
 }
+
+#[cfg(feature = "autosurgeon")]
+mod autosurgeon_newtype_validation {
+    use super::*;
+    use autosurgeon::{Hydrate, Reconcile, hydrate, reconcile};
+
+    #[derive(Reconcile)]
+    struct Raw {
+        value: i64,
+    }
+    #[derive(Hydrate, Debug)]
+    struct Out {
+        #[allow(dead_code)]
+        value: UserId,
+    }
+
+    fn hydrate_user(raw: i64) -> Result<Out, autosurgeon::HydrateError> {
+        let mut am = automerge::AutoCommit::new();
+        reconcile(&mut am, &Raw { value: raw }).expect("reconcile");
+        hydrate::<_, Out>(&am)
+    }
+
+    #[test]
+    fn newtype_hydrate_rejects_wrong_tag() {
+        let folder = IdRegistry::new(false).folder_id.generate_id().to_i64();
+        assert!(
+            hydrate_user(folder).is_err(),
+            "a FolderId hydrated as UserId"
+        );
+    }
+
+    #[test]
+    fn newtype_hydrate_rejects_sign_bit() {
+        let user = IdRegistry::new(false).user_id.generate_id().to_i64();
+        assert!(
+            hydrate_user(user | i64::MIN).is_err(),
+            "negative id hydrated as UserId"
+        );
+    }
+
+    #[test]
+    fn newtype_hydrate_accepts_own_tag() {
+        let user = IdRegistry::new(false).user_id.generate_id();
+        assert_eq!(hydrate_user(user.to_i64()).unwrap().value, user);
+    }
+}
